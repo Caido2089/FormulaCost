@@ -169,6 +169,9 @@ class Pages:
             button("К рецептуре", lambda: self.go(3), "link", "BookOpen"),
         )
 
+        if self.advanced:
+            self.demand_panel()
+
     def items(self):
         rows = self.d["items"]
         values = [

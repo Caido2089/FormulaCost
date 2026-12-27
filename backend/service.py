@@ -36,6 +36,9 @@ class Product(Model):
     price: Num
     packaging: Num
     recipe: dict[str, Positive]
+    demand_history: list[tuple[date, Annotated[int, Field(ge=0, le=10000000)]]] = Field(
+        default_factory=list
+    )
 
 
 class Item(Model):

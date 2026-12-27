@@ -108,3 +108,41 @@ def test_desktop_export(win, monkeypatch):
     assert results["FormulaCost-plan.pdf"].startswith(b"%PDF")
     assert results["FormulaCost-finance.xlsx"].startswith(b"PK")
     assert "Компонент" in results["FormulaCost-recipe.csv"].decode("utf-8-sig")
+
+
+def test_advanced_forms(win, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog, QMessageBox
+    from desktop.widgets import Table
+
+    def submit(dlg):
+        dlg.submit()
+        assert not dlg.error.text(), dlg.error.text()
+        return dlg.result()
+
+    def fail(exc):
+        raise AssertionError(str(exc))
+
+    monkeypatch.setattr(Editor, "exec", submit)
+    monkeypatch.setattr(win, "alert", fail)
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **kw: (a[3][0], True))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.Yes)
+    win.switch_mode()
+    win.go(6)
+    win.plan_dialog()
+    assert len(win.solutions) == 1
+    win.go(8)
+    win.sales_dialog()
+    assert win.cases[0][1]["profit"] == pytest.approx(win.r["profit"])
+    win.go(4)
+    win.movement()
+    assert len(win.d["journal"]) == 1 and win.d["items"][0]["stock"] == 19
+    win.history_back()
+    assert win.d["items"][0]["stock"] == 18
+    win.go(2)
+    table = win.scroll.widget().findChildren(Table)[0]
+    table.order_by(0)
+    for i in range(table.rowCount()):
+        assert table.item(i, 0).text() == win.d["items"][table.original(i)]["name"]
+    win.go(1)
+    win.edit_demand()
+    assert win.p["demand_history"][0][1] == 0

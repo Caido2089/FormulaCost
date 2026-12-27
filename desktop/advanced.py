@@ -251,6 +251,19 @@ class Advanced:
         ]
         if self.solutions:
             key, r = self.solutions[0]
+            if len(self.solutions) > 1:
+                other = self.solutions[1][1]
+                widgets.append(
+                    note(
+                        "Изменения к предыдущему плану при указанных параметрах. Платёж "
+                        + money(r["cash"] - other["cash"])
+                        + ", прибыль "
+                        + money(r["profit"] - other["profit"])
+                        + ", стоимость остатка "
+                        + money(r["surplus"] - other["surplus"])
+                        + ". Положительная разница означает рост. В расход периода входит только использованное сырьё."
+                    )
+                )
             widgets.append(
                 table(
                     ["Цель", "Закупка", "Прибыль", "Денежный поток", "Излишек", "Статус"],
@@ -367,5 +380,61 @@ class Advanced:
                     "Сравнения сохраняются до изменения проекта или закрытия окна. Денежный поток предполагает оплату всех заказов и продаж в этом периоде."
                 ),
                 actions=[button("Добавить сценарий", self.sales_dialog, "primary", "Plus")],
+            )
+        )
+
+    def edit_demand(self):
+        def change(d, v):
+            if not v["day"] or v["day"] > date.today().isoformat():
+                raise ValueError("Укажите прошедшую дату или сегодня.")
+            p = next(x for x in d["products"] if x["id"] == d["active"])
+            points = dict(p.get("demand_history", []))
+            points[v["day"]] = int(v["quantity"])
+            p["demand_history"] = sorted(points.items())
+
+        self.editor(
+            "Наблюдаемый спрос",
+            [("day", "Дата периода", date.today().isoformat(), "date"), ("quantity", "Спрос, шт.", 0)],
+            change,
+            "Введите количество по всем заявкам, включая неудовлетворённые. Повторный ввод на ту же дату заменяет значение.",
+        )
+
+    def demand_panel(self):
+        series = self.p.get("demand_history", [])
+        elements = [
+            table(
+                ["Период", "Спрос, шт."],
+                [[day, num(q)] for day, q in sorted(series, reverse=True)],
+                lines=4,
+            )
+        ]
+        try:
+            model, amount, error = analysis.forecast(series)
+            n = max(0, round(amount))
+            elements.append(
+                note(
+                    f"{model}. Ожидаемый спрос следующего периода {n} шт. Средняя ошибка за 4 проверки {num(error)} шт."
+                )
+            )
+            if n and self.p["recipe"]:
+                rows = []
+                for x in requirements(self.d, self.p, n):
+                    floor = self.get("items", x["id"]).get("safety", 0)
+                    rows.append(
+                        [
+                            x["name"],
+                            qty(x["need"], x["unit"]),
+                            qty(x["stock"], x["unit"]),
+                            qty(max(0, x["need"] + floor - x["stock"]), x["unit"]),
+                        ]
+                    )
+                elements.append(table(["Сырьё", "Нужно", "Доступно", "Дефицит с минимумом"], rows))
+        except ValueError as exc:
+            elements.append(note(str(exc)))
+        self.add(
+            panel(
+                "Спрос на выбранный продукт",
+                *elements,
+                actions=[button("Добавить период", self.edit_demand)],
             )
         )

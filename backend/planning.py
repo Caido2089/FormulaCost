@@ -204,6 +204,7 @@ def simulate(d, r, demand, actual, defects, discount, storage, writeoff, salary,
         raise ValueError("Проверьте проценты и цены.")
     if any(int(x) != x for x in (demand, actual, writeoff)):
         raise ValueError("Нужны целые количества.")
+    demand, actual, writeoff = int(demand), int(actual), int(writeoff)
     n = r["n"]
     good = n - ceil(Decimal(n) * Decimal(str(defects)) / 100)
     if actual > min(demand, good) or writeoff > good - actual:
