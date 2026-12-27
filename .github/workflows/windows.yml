@@ -1,0 +1,63 @@
+name: FormulaCost Windows
+on:
+  push:
+    branches: [main, 'upgrade/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt -r requirements-build.txt
+      - run: python -m ruff check backend desktop tests desktop_app.py
+      - run: python -m mypy --ignore-missing-imports --follow-imports=skip backend/analysis.py
+      - run: python -m pytest -q
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - run: python -m PyInstaller --distpath . --workpath .build/freeze --noconfirm FormulaCost.spec
+      - shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $result = Start-Process -FilePath .\FormulaCost.exe -ArgumentList '--check' -PassThru -Wait
+          if ($result.ExitCode -ne 0) { throw 'Smoke test failed' }
+          ./release.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FormulaCost-Windows
+          path: dist/release/*
+          if-no-files-found: error
+
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Caido2089/FormulaCost'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: FormulaCost-Windows
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $repo = $env:GITHUB_REPOSITORY
+          gh api "repos/$repo/git/ref/tags/v1.0.0" --silent
+          if ($LASTEXITCODE -ne 0) {
+            gh api "repos/$repo/git/refs" -f ref=refs/tags/v1.0.0 -f sha=2835f9fb80bab4ab2fca520412c1c6c2f2cdd457
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot tag baseline' }
+          }
+          gh release view v2.0.0 -R $repo
+          if ($LASTEXITCODE -eq 0) { exit 0 }
+          gh release create v2.0.0 -R $repo --target $env:GITHUB_SHA --title "FormulaCost 2.0" --notes-file CHANGELOG.md FormulaCost-2.0.0-Windows-x64.zip FormulaCost-2.0.0-Setup.exe SHA256SUMS.txt CHANGELOG.md
+          if ($LASTEXITCODE -ne 0) { throw 'Release failed' }
