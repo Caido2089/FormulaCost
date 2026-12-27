@@ -7,7 +7,7 @@ dlls = [(str(p),'ortools/.libs') for p in (ort/'.libs').glob('*.dll')]
 assets = [(str(root/'frontend'/s),'frontend') for s in ('app.ico','icons.js','lucide-LICENSE.txt')]
 a = Analysis([str(root/"desktop_app.py")], pathex=[str(root)],
     binaries=dlls, datas=assets, hiddenimports=['PySide6.QtSvg'],
-    excludes=['numpy','scipy','pandas','matplotlib','pytest','fastapi','uvicorn','tkinter',
+    excludes=['scipy','matplotlib','pytest','hypothesis','fastapi','uvicorn','tkinter',
               'PySide6.QtWebEngineCore','PySide6.QtWebEngineWidgets','IPython','notebook'])
 pyz = PYZ(a.pure)
 exe = EXE(pyz,a.scripts,a.binaries,a.datas,[],name='FormulaCost',console=False,
