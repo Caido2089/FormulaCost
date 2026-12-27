@@ -201,13 +201,25 @@ class Advanced:
             ("budget", "Бюджет, ₽", initial.get("budget", self.d["budget"])),
             ("days", "Макс. срок поставки, дней", initial.get("days", 0)),
             ("weight", "Вес остатка (0–1)", initial.get("weight", 0.25)),
+            (
+                "speed",
+                "Режим расчёта",
+                initial.get("speed", 15),
+                [
+                    (3, "Быстрый · 3 с"),
+                    (15, "Стандартный · 15 с"),
+                    (60, "Точный · 60 с"),
+                    (0, "Свой лимит"),
+                ],
+            ),
+            ("timeout", "Свой лимит, с", initial.get("timeout", 120)),
         ]
         for p in self.d["products"]:
             n = self.d["volume"] if p["id"] == self.p["id"] else 0
             for k, title, x in [
                 ("min", "мин.", n),
                 ("max", "спрос, шт.", n),
-                ("step", "шаг", max(1, n // 5)),
+                ("step", "шаг", 1),
             ]:
                 code = k + str(p["id"])
                 fields.append((code, p["name"] + " · " + title, initial.get(code, x)))
@@ -221,6 +233,9 @@ class Advanced:
                 tuple(values[k + str(p["id"])] for k in ("min", "max", "step")) for p in self.d["products"]
             ]
             snapshot = deepcopy(self.d)
+            limit = values["speed"] or values["timeout"]
+            if not 1 <= limit <= 3600:
+                raise ValueError("Лимит от 1 до 3600 секунд.")
             result = run_job(
                 self,
                 lambda cancel: planning.plan(
@@ -228,6 +243,7 @@ class Advanced:
                     bounds,
                     **{k: values[k] for k in ("goal", "capacity", "budget", "days", "weight")},
                     cancel=cancel,
+                    seconds=limit,
                 ),
             )
             service.current(self.version)
@@ -239,14 +255,14 @@ class Advanced:
             "Производственный план",
             fields,
             solve,
-            "Весь выпуск продаётся. Минимум равен спросу для фиксированной партии. Нулевые бюджет и срок снимают ограничения. Баланс вычитает из прибыли стоимость лишнего сырья по учётным ценам с заданным весом.",
+            "Задайте минимум 0, чтобы разрешить остановку. Для фиксированного выпуска задайте одинаковые минимум и спрос. Продажа всей партии. Бюджет и срок 0 снимают ограничения.",
         )
         self.go(6, True)
 
     def planning_panel(self):
         widgets = [
             note(
-                "Расширенный расчёт учитывает коммерческие условия поставщиков. Сетка содержит до 500 сочетаний. Общие расходы и доставка учитываются один раз. В базовом плане действуют обычные цены и тарифы."
+                "Целочисленная модель учитывает общий склад, тарифы, лимиты и хранение. Для поиска точки безубыточности укажите диапазон объёмов с шагом 1."
             )
         ]
         if self.solutions:
@@ -274,7 +290,13 @@ class Advanced:
                             money(x["profit"]),
                             money(x["cashflow"]),
                             money(x["surplus"]),
-                            "Оптимум сетки" if x["proven"] else "Допустимый",
+                            "Оптимум"
+                            if x["proven"]
+                            else (
+                                "Цель доказана · уточнение прервано"
+                                if x["stages"]
+                                else "Допустимый · разрыв " + num(x["gap"], 3) + " %"
+                            ),
                         ]
                         for k, x in self.solutions
                     ],
@@ -292,6 +314,26 @@ class Advanced:
                     True,
                 )
             )
+            if not sum(r["volumes"]):
+                widgets.append(label("План без выпуска. Сохраняются неизбежные расходы.", "notice", True))
+            widgets.append(
+                table(
+                    [
+                        "Валовая прибыль",
+                        "Маржинальная",
+                        "Операционная",
+                        "После налога",
+                        "Пуск",
+                        "Хранение и риски",
+                    ],
+                    [
+                        [
+                            money(r[k])
+                            for k in ("gross", "contribution", "operating", "profit", "startup", "holding")
+                        ]
+                    ],
+                )
+            )
             widgets.append(
                 table(
                     ["Сырьё", "Поставщик", "Фасовки", "Списать", "Сумма"],
@@ -303,7 +345,7 @@ class Advanced:
             )
             widgets.append(
                 note(
-                    f"Проверено сочетаний {r['tested']}. Доставка {money(r['delivery'])}. Расход со склада {money(r['base'])}. Новое сырьё списывается по выбранным партиям. Стоимость излишка по учётным ценам {money(r['reference'])}."
+                    f"Подтверждено критериев {r['stages']} из 5. Доставка {money(r['delivery'])}. Расход со склада {money(r['base'])}. Сначала расходуются запасы по сроку, затем новые партии по возрастанию цены. Стоимость излишка по учётным ценам {money(r['reference'])}."
                 )
             )
         self.add(
@@ -348,6 +390,43 @@ class Advanced:
         self.go(8, True)
 
     def sales_panel(self):
+        if "error" not in self.r:
+            rows = []
+            for title, rate in [("Пессимистичный", 70), ("Базовый", 90), ("Полная продажа", 100)]:
+                n = self.r["n"]
+                count = n * rate // 100
+                f = planning.simulate(
+                    self.d,
+                    self.r,
+                    count,
+                    count,
+                    0,
+                    0,
+                    0,
+                    0,
+                    self.d["expenses"]["salary"],
+                    self.r["plan"]["delivery"],
+                    self.d["expenses"]["tax"],
+                )
+                rows.append(
+                    [
+                        title,
+                        num(rate) + " %",
+                        num(count),
+                        num(n - count),
+                        money(f["profit"]),
+                        money(f["cashflow"]),
+                    ]
+                )
+            self.add(
+                panel(
+                    "Чувствительность к продажам",
+                    table(["Условный сценарий", "Продано, %", "Шт.", "Остаток", "Прибыль", "Поток"], rows),
+                    note(
+                        "Доли выбраны для стресс-теста. Для прогноза по истории и ошибки MAE откройте «Продукция»."
+                    ),
+                )
+            )
         self.add(
             panel(
                 "Реализация и риски",

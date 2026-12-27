@@ -103,12 +103,12 @@ def theme(dark=False):
     QPushButton#nav:checked,QPushButton#nav:hover,QPushButton#flat:hover,QPushButton#link:hover
      {background:%(mint)s;color:%(accent)s;font-weight:600}
     QPushButton#chip {background:%(bg)s;color:%(muted)s;border-radius:13px;padding:4px 10px;font-size:12px}
-    QScrollArea,QTableWidget {border:none}
+    QScrollArea,QTableView {border:none}
     QHeaderView {background:%(bg)s}
     QHeaderView::section {background:%(bg)s;color:%(muted)s;padding:9px 8px;border:0;font-size:13px;font-weight:600;}
-    QTableWidget {outline:none;selection-background-color:%(mint)s;selection-color:%(ink)s}
-    QTableWidget::item {border-bottom:1px solid %(line)s;padding:0 6px}
-    QTableWidget::item:hover {background:%(mint)s}
+    QTableView {outline:none;selection-background-color:%(mint)s;selection-color:%(ink)s}
+    QTableView::item {border-bottom:1px solid %(line)s;padding:0 6px}
+    QTableView::item:hover {background:%(mint)s}
     QToolTip {color:white;background:#19304a;border:0;padding:5px}
     QScrollBar:vertical {width:10px;background:transparent}
     QScrollBar:horizontal {height:10px;background:transparent}
@@ -334,6 +334,10 @@ class Table(QTableWidget):
 
 
 def table(heads, rows, actions=None, lines=9):
+    if len(rows) > 150:
+        from .grid import Grid
+
+        return Grid(heads, rows, actions, lines)
     return Table(heads, rows, actions, lines) if rows else label("Пока нет записей", "muted")
 
 

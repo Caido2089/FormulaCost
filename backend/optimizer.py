@@ -2,6 +2,7 @@
 
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
+from .single import has_terms, order
 from .inventory import available as inventory_cost
 from math import ceil
 from time import perf_counter
@@ -16,7 +17,7 @@ def units(x):
 
 
 def requirements(d, product, n):
-    for item in d["items"]:
+    for item in sorted(d["items"], key=lambda row: row["id"]):
         dose = product["recipe"].get(str(item["id"]), 0)
         if not dose:
             continue
@@ -48,7 +49,7 @@ def optimize(d, needs, strategy="optimal", change=0, budget=0):
     suppliers = {s["id"]: s for s in d["suppliers"]}
     options = []
     gaps = {r["id"]: units(r["gap"]) for r in needs if r["gap"]}
-    for o in d["offers"]:
+    for o in sorted(d["offers"], key=lambda row: row["id"]):
         if o["item"] not in gaps:
             continue
         size = units(o["pack"])
@@ -153,13 +154,20 @@ def evaluate(d, volume=None, change=0, sale=None, target=100000, strategy="optim
     if not needs:
         return {"error": "Добавьте ингредиенты в рецептуру.", "needs": [], "n": n}
     plans = {k: optimize(d, needs, k, change, budget) for k in ("optimal", "manual", "cheap")}
+    if has_terms(d):
+        plans["optimal"] = order(d, n, needs, budget, change)
     plan = plans[strategy]
     result = dict(needs=needs, plans=plans, n=n, product=product["name"])
     if "error" in plan or plan["over"]:
         return dict(result, error=plan.get("error", "Выбранный способ превышает бюджет."))
     e = d["expenses"]
     revenue = n * (product["price"] if sale is None else sale)
-    fixed = sum(e[k] for k in ["salary", "rent", "marketing", "logistics", "other"]) + plan["delivery"]
+    fixed = (
+        sum(e[k] for k in ["salary", "rent", "marketing", "logistics", "other"])
+        + plan["delivery"]
+        + e.get("startup", 0)
+        + plan.get("holding", 0)
+    )
     costs = {
         "Сырьё": plan["raw"],
         "Упаковка": n * product["packaging"],
@@ -168,6 +176,7 @@ def evaluate(d, volume=None, change=0, sale=None, target=100000, strategy="optim
         "Комиссия": revenue * e["commission"] / 100,
         "Налог": revenue * e["tax"] / 100,
     }
+    gross = revenue - costs["Сырьё"] - costs["Упаковка"] - costs["Электроэнергия"]
     total = sum(costs.values())
     profit = revenue - total
     margin = (profit + fixed) / n
@@ -177,6 +186,9 @@ def evaluate(d, volume=None, change=0, sale=None, target=100000, strategy="optim
         total=total,
         revenue=revenue,
         profit=profit,
+        gross=gross,
+        contribution=gross - costs["Комиссия"],
+        operating=profit + costs["Налог"],
         roi=100 * profit / total if total else None,
         unit=total / n,
         fixed=fixed,

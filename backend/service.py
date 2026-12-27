@@ -51,6 +51,9 @@ class Item(Model):
     expiry: date | Literal[""]
     lots: list[inventory.Lot] = Field(default_factory=list)
     safety: Num = 0
+    room: Num | None = None
+    holding: Num = 0
+    risk: Rate = 0
     history: list[tuple[date, Num]]
 
 
@@ -74,6 +77,7 @@ class Offer(Model):
     minimum: Num
     limit: Num
     preferred: bool
+    expiry: date | Literal[""] = ""
 
 
 class Expenses(Model):
@@ -86,6 +90,8 @@ class Expenses(Model):
     commission: Rate
     loss: Annotated[float, Field(ge=0, le=99)]
     other: Num
+    startup: Num = 0
+    capital: Rate = 0
 
 
 class Movement(Model):
@@ -177,6 +183,8 @@ def update(version: int, project: Project, restore: bool = False):
     for item in project.items:
         quantity(item, item.stock)
         quantity(item, item.safety)
+        if item.room is not None:
+            quantity(item, item.room)
         try:
             inventory.validate(item.model_dump(mode="json"))
         except ValueError as exc:

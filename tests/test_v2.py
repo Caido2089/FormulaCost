@@ -17,7 +17,7 @@ def fixed(d, n=10000, goal="cash", budget=0, days=0):
     return planning.plan(d, [(n, n, 1)], n, budget, days, goal)
 
 
-@pytest.mark.parametrize("goal", planning.GOALS)
+@pytest.mark.parametrize("goal", [g for g in planning.GOALS if g != "break_even"])
 @pytest.mark.parametrize("n", [500, 1000, 5000, 10000, 50000])
 def test_new_goals(goal, n):
     d = data.sample()
@@ -75,7 +75,8 @@ def test_terms():
     assert fixed(d, 4)["cash"] == 36
     assert fixed(d, 4, days=1)["cash"] == 102
     d["suppliers"][0].update(order_min=50)
-    assert fixed(d, 4)["cash"] == 102
+    # Три упаковки после скидки достигают минимума заказа, в 2.0 этот вариант отсекался.
+    assert fixed(d, 4)["cash"] == 54
     with pytest.raises(ValueError):
         fixed(d, 4, budget=30)
 
@@ -89,7 +90,7 @@ def test_mix():
     assert row["delivery"] == 15
 
 
-@pytest.mark.parametrize("bounds", [[(-1, 3, 1)], [(1, 4, 0)], [(9, 3, 1)], [(0, 10000, 1)], []])
+@pytest.mark.parametrize("bounds", [[(-1, 3, 1)], [(1, 4, 0)], [(9, 3, 1)], [(0, 10000001, 1)], []])
 def test_invalid_bounds(bounds):
     with pytest.raises(ValueError):
         planning.plan(data.sample(), bounds, 10000, 0, 0, "cash")

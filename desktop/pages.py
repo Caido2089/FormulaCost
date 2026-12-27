@@ -16,6 +16,8 @@ EXPENSES = dict(
     commission="Комиссия, %",
     loss="Потери сырья, %",
     other="Прочие расходы",
+    startup="Запуск при выпуске, ₽",
+    capital="Стоимость капитала за период, %",
 )
 STRATEGIES = dict(optimal="FormulaCost", manual="Ручной выбор", cheap="Минимальная цена")
 GROUPS = dict(products="Продукт", items="Ингредиент", suppliers="Поставщик", offers="Предложение")
@@ -89,6 +91,15 @@ class Pages:
             )
         if group == "items" and o.get("lots"):
             fields = [f for f in fields if f[0] not in ("unit", "stock", "expiry")]
+        if self.advanced and group == "items":
+            fields.extend(
+                [
+                    ("room_enabled", "Ограничить приёмку", o.get("room") is not None, "check"),
+                    ("room", "Место для прихода, ед.", o.get("room") or 0),
+                    ("holding", "Хранение излишка, ₽/ед.", o.get("holding", 0)),
+                    ("risk", "Риск списания остатка, %", o.get("risk", 0)),
+                ]
+            )
         if group == "suppliers":
             fields.append(("delivery", "Доставка заказа, ₽", o.get("delivery", 0)))
             if self.advanced:
@@ -120,7 +131,12 @@ class Pages:
                 ]
             )
 
+        if group == "offers" and self.advanced:
+            fields.append(("expiry", "Годен до", o.get("expiry", ""), "date"))
+
         def change(d, values):
+            if "room_enabled" in values and not values.pop("room_enabled"):
+                values["room"] = None
             if record:
                 next(a for a in d[group] if a["id"] == record["id"]).update(values)
             else:
@@ -388,7 +404,7 @@ class Pages:
         if self.advanced:
             self.add(
                 note(
-                    "Скидки, сроки и пороги применяются в совместном плане. Порог скидки считается отдельно по каждой позиции. Минимум заказа и бесплатная доставка определяются после скидок."
+                    "Скидки, сроки и пороги учитываются в оптимальном плане. Порог скидки считается отдельно по каждой позиции. Минимум заказа и бесплатная доставка определяются после скидок."
                 )
             )
 
@@ -421,6 +437,9 @@ class Pages:
         self.add(
             panel(
                 "Сравнение способов закупки",
+                note(
+                    "Ручной выбор и минимальная цена приведены по базовым тарифам без проверки дополнительных условий. Заказ по порогам и срокам рассчитывает FormulaCost."
+                ),
                 table(["Способ", "Сырьё", "Доставка", "Итого", "Излишек"], rows),
                 actions=[label("Экономия  " + money(self.r["saving"]), "positive")],
             ),
@@ -464,8 +483,10 @@ class Pages:
                         ["Показатель", "Значение"],
                         [
                             ["Оплата закупки с доставкой", money(plan["total"])],
+                            ["Валовая прибыль", money(r["gross"])],
+                            ["Операционная прибыль", money(r["operating"])],
                             ["Стоимость излишков закупки", money(surplus)],
-                            ["Маржинальная прибыль", money(r["profit"] + r["fixed"])],
+                            ["Маржинальная прибыль", money(r["contribution"])],
                             ["Денежный поток", money(flow)],
                         ],
                     ),
@@ -478,7 +499,7 @@ class Pages:
         def edit():
             self.editor(
                 "Расходы за период",
-                [(k, t, self.d["expenses"][k]) for k, t in EXPENSES.items()],
+                [(k, t, self.d["expenses"].get(k, 0)) for k, t in EXPENSES.items()],
                 lambda d, v: d.update(expenses=v),
                 "В рублях за период, если не указано иное.",
             )
@@ -488,7 +509,7 @@ class Pages:
                 "Расходы и потери",
                 table(
                     ["Статья", "Значение"],
-                    [[t, num(self.d["expenses"][k], 6)] for k, t in EXPENSES.items()],
+                    [[t, num(self.d["expenses"].get(k, 0), 6)] for k, t in EXPENSES.items()],
                 ),
                 actions=[button("Изменить", edit, "primary", "Pencil")],
             )
@@ -707,7 +728,7 @@ class Pages:
             panel(
                 "Расширенный режим",
                 note(
-                    "Нажмите переключатель в верхней строке. На складе появятся операции по партиям, в оптимизации совместный план, в сценариях моделирование продаж. Пороговые условия поставщиков действуют только в совместном плане. Базовый план и стандартные отчёты их не применяют. Ctrl+F открывает поиск в таблице с фокусом."
+                    "Нажмите переключатель в верхней строке. На складе появятся операции по партиям, в оптимизации совместный план, в сценариях моделирование продаж. Пороговые условия поставщиков действуют в оптимальном плане. Ручная стратегия и выбор по цене используют базовые тарифы. Ctrl+F открывает поиск в таблице с фокусом."
                 ),
             )
         )

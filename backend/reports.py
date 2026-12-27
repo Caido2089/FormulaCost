@@ -115,7 +115,9 @@ def rows_for(d, r, kind):
                 "₽",
             ],
             ["Стоимость излишков закупки", round(surplus, 2), "₽"],
-            ["Маржинальная прибыль", round(r["profit"] + r["fixed"], 2), "₽"],
+            ["Маржинальная прибыль", round(r["contribution"], 2), "₽"],
+            ["Валовая прибыль", round(r["gross"], 2), "₽"],
+            ["Операционная прибыль", round(r["operating"], 2), "₽"],
         ]
     )
     rows.append(["Рентабельность затрат", round(r["roi"], 2) if r["roi"] is not None else "—", "%"])

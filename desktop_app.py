@@ -34,6 +34,17 @@ def main():
             content, _ = service.report("experiment", fmt, win.version)
             if not content:
                 raise RuntimeError("Пустой отчёт")
+        from backend.planning import plan
+        from backend.data import sample
+        from desktop.grid import Grid
+
+        demo = sample()
+        verified = plan(demo, [(10000, 10000, 1)], 10000, 0, 0, "cash")
+        if not verified["proven"] or verified["cash"] != 118147.5 or verified["profit"] != 266126.782943:
+            raise RuntimeError("Контрольное решение не совпало")
+        grid = Grid(["N"], [(i,) for i in range(10000)], None, 8)
+        if grid.model().rowCount() != 10000:
+            raise RuntimeError("Ошибка большой таблицы")
         win.close()
         return 0
     if win.screen().availableGeometry().width() < 1280:

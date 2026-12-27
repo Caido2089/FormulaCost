@@ -56,7 +56,7 @@ NAV = [
 class Window(QMainWindow, Pages, Advanced):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("FormulaCost 2.0")
+        self.setWindowTitle("FormulaCost 2.1")
         self.setWindowIcon(QIcon(str(data.ROOT / "frontend/app.ico")))
         self.settings_store = QSettings(str(data.DB.parent / "desktop.ini"), QSettings.IniFormat)
         self.dark = self.settings_store.value("dark", False, type=bool)
@@ -82,7 +82,14 @@ class Window(QMainWindow, Pages, Advanced):
         ]:
             QShortcut(QKeySequence(seq), self, activated=callback)
 
+    def clear_pages(self):
+        for page, _, _ in getattr(self, "_pages", {}).values():
+            page.deleteLater()
+        self._pages = {}
+        self._shown = None
+
     def apply_state(self, record):
+        self.clear_pages()
         self.plan_inputs = {}
         self.solutions = []
         self.cases = []
@@ -94,6 +101,7 @@ class Window(QMainWindow, Pages, Advanced):
             self.filter_id = None
 
     def init_window(self):
+        self.clear_pages()
         QApplication.instance().setStyleSheet(theme(self.dark))
         root = QWidget()
         self.setCentralWidget(root)
@@ -158,30 +166,57 @@ class Window(QMainWindow, Pages, Advanced):
             button("", self.toggle_theme, "flat", "Sun" if self.dark else "Moon", "Сменить тему")
         )
         body.addWidget(top)
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        body.addWidget(self.scroll, 1)
+        self.holder = body
+        self.scroll = None
         self.go(self.page)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         small = self.width() < 1070
-        if hasattr(self, "scroll") and small != self.compact:
+        if getattr(self, "scroll", None) is not None and small != self.compact:
             self.compact = small
             # Не сбрасывать ввод пользователя при изменении размера окна.
             if self.page in (0, 7):
                 self.go(self.page, True)
 
     def go(self, index, keep=False):
+        if self.sim_timer.isActive():
+            self._shown = None
         self.sim_timer.stop()
         old_pos = self.scroll.verticalScrollBar().value() if keep else 0
+        previous = self.page
         self.page = index
         name, _, method = NAV[index]
         self.breadcrumb.setText(name)
         self.demo.setVisible(self.d["demo"] and not self.compact)
         for i, b in enumerate(self.nav):
+            if self._shown is not None and i not in (index, previous):
+                continue
             b.setChecked(i == index)
             b.setIcon(icon(NAV[i][1], C["accent" if i == index else "body"]))
+        # Каждая страница сохраняет собственную область прокрутки, без перепривязки дерева Qt.
+        if self.scroll is not None:
+            self.scroll.hide()
+            if self._shown is not None and previous != index:
+                marker = self._shown
+                if previous in (0, 2):
+                    marker = (*marker[:3], (self.price_id, self.days))
+                self._pages[previous] = (self.scroll, self.body, marker)
+            else:
+                self.scroll.deleteLater()
+        state = (self.price_id, self.days) if index in (0, 2) else self.filter_id if index == 5 else None
+        self._shown = (self.version, self.compact, date.today(), state)
+        if index in self._pages:
+            area, box, key = self._pages.pop(index)
+            if key == self._shown:
+                self.scroll, self.body = area, box
+                area.show()
+                area.verticalScrollBar().setValue(old_pos)
+                return
+            area.deleteLater()
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.holder.addWidget(self.scroll, 1)
         content = QWidget()
         self.body = layout(content, pad=22, gap=16)
         title = {0: "Обзор производства", 6: "Оптимизация закупок"}.get(index, name)
@@ -219,10 +254,8 @@ class Window(QMainWindow, Pages, Advanced):
         self.body.addWidget(row(*parts))
         getattr(self, method)()
         self.body.addStretch()
-        old = self.scroll.takeWidget()
-        if old:
-            old.deleteLater()
         self.scroll.setWidget(content)
+        self.scroll.show()
         self.scroll.verticalScrollBar().setValue(old_pos)
 
     def add(self, *widgets):

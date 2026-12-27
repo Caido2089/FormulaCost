@@ -2,8 +2,8 @@ $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $folder = 'dist\release'
 New-Item -ItemType Directory -Force -Path $folder | Out-Null
-$setup = "$folder\FormulaCost-2.0.0-Setup.exe"
-$portable = "$folder\FormulaCost-2.0.0-Windows-x64.zip"
+$setup = "$folder\FormulaCost-2.1.0-Setup.exe"
+$portable = "$folder\FormulaCost-2.1.0-Windows-x64.zip"
 $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 & $compiler /nologo /target:winexe /codepage:65001 /win32icon:frontend\app.ico /resource:FormulaCost.exe,payload /resource:LICENSE,LICENSE /resource:frontend\lucide-LICENSE.txt,lucide-LICENSE.txt /resource:README.md,README.md "/out:$setup" installer\Setup.cs
 if ($LASTEXITCODE -ne 0) { throw 'Setup build failed' }
